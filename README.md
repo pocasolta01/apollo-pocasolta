@@ -27,6 +27,13 @@ Epsilon's releases) · [Install](#install) · [Español](#español) · [Credits]
 - **Same as Apollo otherwise:** virtual display, permissions, clipboard, server commands. Moonlight, Artemis and other
   clients work as before; they just don't use `/bitrate`.
 
+## Future plans
+
+Not built yet; tested on real devices before it ships.
+
+- **Steadier sending** (idea from [Vibepollo](https://github.com/Nonary/Vibepollo)): Apollo sends each video frame as
+  one very fast burst, which Wi-Fi and internet links can queue or drop. Pacing it under a ceiling, with a higher
+  priority for the video send thread, should cut occasional hiccups.
 ## Install
 
 You need Windows and the official Apollo installed first (it brings the service, the SudoVDA virtual display driver
