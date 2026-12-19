@@ -89,6 +89,9 @@ servicio. **Actualizar:** las versiones nuevas van con las de Epsilon; repite lo
 Changed code is marked with `pocasolta:` comments; the dated list is in [`CHANGES-pocasolta.md`](CHANGES-pocasolta.md).
 Thank you to all of them.
 
+**How it was made:** code written with an AI assistant (Claude, by Anthropic), directed, reviewed and tested on
+real devices by pocasolta.
+
 ## Tested on
 
 Tests by pocasolta, December 2026, builds 2 and 3, with [Epsilon](https://github.com/pocasolta01/epsilon) as the client.
