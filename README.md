@@ -34,6 +34,7 @@ Not built yet; tested on real devices before it ships.
 - **Steadier sending** (idea from [Vibepollo](https://github.com/Nonary/Vibepollo)): Apollo sends each video frame as
   one very fast burst, which Wi-Fi and internet links can queue or drop. Pacing it under a ceiling, with a higher
   priority for the video send thread, should cut occasional hiccups.
+
 ## Install
 
 You need Windows and the official Apollo installed first (it brings the service, the SudoVDA virtual display driver
@@ -44,7 +45,7 @@ and the controller driver). Live bitrate needs an NVIDIA GPU.
    [Epsilon's releases](https://github.com/pocasolta01/epsilon/releases/latest).
 3. In PowerShell **as administrator** (first line: where you unzipped it):
    ```powershell
-   $new = "C:\Users\<you>\Downloads\apollo-pocasolta-3"
+   $new = "C:\Users\<you>\Downloads\apollo-pocasolta-4"
    Stop-Service ApolloService
    cd "C:\Program Files\Apollo"
    Rename-Item sunshine.exe sunshine.exe.orig
@@ -76,7 +77,7 @@ extendido.
 2. Descarga y descomprime `apollo-pocasolta-<build>-windows.zip` de las
    [versiones de Epsilon](https://github.com/pocasolta01/epsilon/releases/latest).
 3. En PowerShell **como administrador**, los mismos comandos de arriba, con
-   `$new = "C:\Users\<tu usuario>\Downloads\apollo-pocasolta-3"`. Los ajustes y dispositivos emparejados no se tocan.
+   `$new = "C:\Users\<tu usuario>\Downloads\apollo-pocasolta-4"`. Los ajustes y dispositivos emparejados no se tocan.
 4. Web de Apollo → Clients: da a cada dispositivo nuevo "Launch Apps" (y ratón / teclado si quieres).
 5. Si Windows pregunta, deja pasar Apollo por el cortafuegos en redes privadas.
 
@@ -137,9 +138,6 @@ Android emulator), AMD or Intel encoders, HDR on the extra screens.
   Up to 10 virtual displays (SudoVDA's limit).
 - While idle, the log shows "Failed to collect path source data or none was available!" every 5 s (from the newer
   libdisplaydevice). Harmless.
-<!-- v12: delete the next line when build 4 is released with Epsilon 12. -->
-- Build 3's log still shows the official Apollo's "Get support" link: use this repository's issues instead. Build 4
-  (coming with Epsilon 12) points it here.
 
 ## Licence
 

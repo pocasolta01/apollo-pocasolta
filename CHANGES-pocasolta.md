@@ -25,6 +25,7 @@ Code changed by this version is marked with `pocasolta:` comments in the source.
 | 2026-12-19 | Fix: the reference counter of `safe::shared_t` starts at 0, so a capture held on the heap (an extra display) starts its thread. | `src/thread_safe.h` |
 | 2026-12-19 | This notice, the credit in `README.md` and in the web UI's home page; log lines of the extended desktop start with `Extend:`. | `CHANGES-pocasolta.md`, `README.md`, `NOTICE`, `src_assets/common/assets/web/index.html` |
 | 2026-12-19 | Named **Apollo (pocasolta build)**: the first log line ("Apollo (pocasolta build), not the official Apollo; version: ... commit: ..."), the web UI home page, `README.md`, `NOTICE`. Local builds put their own commit in that line, and a new commit re-runs CMake's configure step so the version is never an older commit's. Executable, service, install folder and the name devices see are unchanged (`Apollo`), so pairing keeps working. | `src/main.cpp`, `cmake/prep/build_version.cmake`, `src_assets/common/assets/web/index.html`, `README.md`, `NOTICE` |
+| 2026-12-19 | The start-up log's support link ("Get support: ...") points to this version's own issues page, <https://github.com/pocasolta01/apollo-pocasolta/issues>, not the official Apollo's. | `cmake/prep/options.cmake` |
 
 ## Building
 
