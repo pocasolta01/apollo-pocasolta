@@ -4,8 +4,12 @@
  */
 
 // standard includes
+#include <algorithm>
+#include <cstring>
+#include <format>
 #include <fstream>
 #include <future>
+#include <numeric>
 #include <queue>
 
 // lib includes
@@ -29,6 +33,7 @@ extern "C" {
 #include "network.h"
 #include "platform/common.h"
 #include "process.h"
+#include "send_pacer.h"
 #include "stream.h"
 #include "sync.h"
 #include "system_tray.h"
@@ -347,6 +352,27 @@ namespace stream {
     control_server_t control_server;
   };
 
+  /**
+   * @brief pocasolta: how the last seconds of one device's video were sent, to compare pacing on and off.
+   * The video sending thread owns it; only the atomics are written by the control thread.
+   */
+  struct send_stats_t {
+    std::chrono::steady_clock::time_point since {};  // Start of this window (zero: no frame yet)
+    bool paced = false;  // This window's frames were paced
+    std::uint64_t packets = 0;
+    std::vector<float> send_ms;  // Per frame: from picking it up to its last packet handed to Windows
+    std::vector<float> host_ms;  // Per frame: from the screen capture to its last packet handed to Windows
+
+    // Reported by the device, for frame parts that arrived incomplete
+    std::atomic_uint incomplete_parts {0};
+    std::atomic_uint missing_packets {0};
+    std::atomic_uint lost_parts {0};  // Not repairable
+  };
+
+  namespace session {
+    extern std::atomic_uint running_sessions;
+  }
+
   struct session_t {
     config_t config;
 
@@ -375,6 +401,7 @@ namespace stream {
       safe::mail_raw_t::event_t<bool> idr_events;
       safe::mail_raw_t::event_t<std::pair<int64_t, int64_t>> invalidate_ref_frames_events;
       safe::mail_raw_t::event_t<int> bitrate_events;  // pocasolta: live bitrate, read by the encode loop
+      send_stats_t send_stats;  // pocasolta: used while pacing is configured
 
       std::unique_ptr<platf::deinit_t> qos;
     } video;
@@ -958,6 +985,23 @@ namespace stream {
         << "---end stats---";
     });
 
+    // pocasolta: the device's report on a frame part that arrived incomplete (upstream drops it as unknown). Only counted.
+    server->map(SS_FRAME_FEC_PTYPE, [](session_t *session, const std::string_view &payload) {
+      if (payload.size() < sizeof(SS_FRAME_FEC_STATUS)) {
+        return;
+      }
+
+      SS_FRAME_FEC_STATUS status;
+      std::memcpy(&status, payload.data(), sizeof(status));
+      auto &stats = session->video.send_stats;
+      ++stats.incomplete_parts;
+      stats.missing_packets += util::endian::big<std::uint16_t>(status.missingPacketsBeforeHighestReceived);
+      if (util::endian::big<std::uint16_t>(status.receivedDataPackets) + util::endian::big<std::uint16_t>(status.receivedParityPackets) <
+          util::endian::big<std::uint16_t>(status.totalDataPackets)) {
+        ++stats.lost_parts;
+      }
+    });
+
     server->map(packetTypes[IDX_REQUEST_IDR_FRAME], [&](session_t *session, const std::string_view &payload) {
       BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
 
@@ -1326,13 +1370,76 @@ namespace stream {
     }
   }
 
+  /**
+   * @brief pocasolta: add a sent frame to the device's figures; log and restart them when the window ends.
+   * @param window Length of the window.
+   */
+  void collect_send_stats(session_t &session, bool paced, std::size_t packets, std::chrono::steady_clock::time_point picked_up, std::optional<std::chrono::steady_clock::time_point> captured, std::chrono::seconds window) {
+    auto &stats = session.video.send_stats;
+    const auto now = std::chrono::steady_clock::now();
+
+    if (stats.since != std::chrono::steady_clock::time_point {} && (stats.paced != paced || now - stats.since >= window)) {
+      auto summary = [](std::vector<float> &values) {
+        if (values.empty()) {
+          return "-"s;
+        }
+        std::sort(std::begin(values), std::end(values));
+        const auto sum = std::accumulate(std::begin(values), std::end(values), 0.0);
+        return std::format("{:.2f}/{:.2f}/{:.2f}", sum / values.size(), values[(values.size() - 1) * 95 / 100], values.back());
+      };
+
+      const auto frames = stats.send_ms.size();
+      const auto line = std::format(
+        "Send pacing [{}] {} {:.1f} s: {} frames, {:.1f} packets each, send {} ms, capture to sent {} ms (mean/95%/max), device missed {} packets in {} frame parts, {} not repairable",
+        session.device_name,
+        stats.paced ? "ON" : "off",
+        std::chrono::duration<double>(now - stats.since).count(),
+        frames,
+        frames ? (double) stats.packets / frames : 0.0,
+        summary(stats.send_ms),
+        summary(stats.host_ms),
+        stats.missing_packets.exchange(0),
+        stats.incomplete_parts.exchange(0),
+        stats.lost_parts.exchange(0)
+      );
+      if (config::stream.pacing_compare_seconds > 0) {
+        BOOST_LOG(info) << line;
+      } else {
+        BOOST_LOG(debug) << line;
+      }
+
+      stats.since = {};
+    }
+
+    if (stats.since == std::chrono::steady_clock::time_point {}) {
+      stats.since = now;
+      stats.paced = paced;
+      stats.packets = 0;
+      stats.send_ms.clear();
+      stats.host_ms.clear();
+    }
+
+    stats.packets += packets;
+    stats.send_ms.push_back(std::chrono::duration<float, std::milli>(now - picked_up).count());
+    if (captured) {
+      stats.host_ms.push_back(std::chrono::duration<float, std::milli>(now - *captured).count());
+    }
+  }
+
   void videoBroadcastThread(udp::socket &sock) {
     auto shutdown_event = mail::man->event<bool>(mail::broadcast_shutdown);
     auto packets = mail::man->queue<video::packet_t>(mail::video_packets);
     auto video_epoch = std::chrono::steady_clock::now();
 
     // Video traffic is sent on this thread
-    platf::adjust_thread_priority(platf::thread_priority_e::high);
+    // pocasolta: optionally at the priority the capture and control threads already have (THREAD_PRIORITY_HIGHEST, not realtime)
+    platf::adjust_thread_priority(config::stream.video_send_critical ? platf::thread_priority_e::critical : platf::thread_priority_e::high);
+
+    const bool pacing_configured = config::stream.pacing_max_bitrate_kbps > 0;
+    if (pacing_configured) {
+      BOOST_LOG(info) << "Send pacing: up to "sv << config::stream.pacing_max_bitrate_kbps << " kbps, at most "sv
+                      << config::stream.pacing_max_delay_ms << " ms per frame"sv;
+    }
 
     logging::min_max_avg_periodic_logger<double> frame_processing_latency_logger(debug, "Frame processing latency", "ms");
 
@@ -1356,6 +1463,8 @@ namespace stream {
       }
 
       frame_network_latency_logger.first_point_now();
+      const auto picked_up = std::chrono::steady_clock::now();
+      const auto captured = packet->frame_timestamp;
 
       auto session = (session_t *) packet->channel_data;
       auto lowseq = session->video.lowseq;
@@ -1462,18 +1571,22 @@ namespace stream {
       }
 
       try {
-        // Use around 80% of 1Gbps          1Gbps            percent    ms     packet      byte
-        size_t ratecontrol_packets_in_1ms = std::giga::num * 80 / 100 / 1000 / blocksize / 8;
+        // pocasolta: the rate and batch size are worked out per frame (see send_pacer.h); without pacing they are upstream's
+        bool paced = pacing_configured;
+        if (paced && config::stream.pacing_compare_seconds > 0) {
+          paced = std::chrono::duration_cast<std::chrono::seconds>(picked_up.time_since_epoch()).count() / config::stream.pacing_compare_seconds % 2 == 1;
+        }
 
-        // Send less than 64K in a single batch.
-        // On Windows, batches above 64K seem to bypass SO_SNDBUF regardless of its size,
-        // appear in "Other I/O" and begin waiting for interrupts.
-        // This gives inconsistent performance so we'd rather avoid it.
-        size_t send_batch_size = 64 * 1024 / blocksize;
-        // Also don't exceed 64 packets, which can happen when Moonlight requests
-        // unusually small packet size.
-        // Generic Segmentation Offload on Linux can't do more than 64.
-        send_batch_size = std::min<size_t>(64, send_batch_size);
+        auto send_plan = pacer::unpaced(blocksize);
+        if (paced) {
+          const auto data_packets = (payload.size() + (blocksize - 1)) / blocksize;
+          const auto frame_packets = data_packets + (data_packets * fecPercentage + 99) / 100;
+          const auto budget = pacer::frame_budget(std::chrono::milliseconds {config::stream.pacing_max_delay_ms}, session->config.monitor.encodingFramerate, session::running_sessions.load(std::memory_order_relaxed));
+          send_plan = pacer::plan(blocksize, frame_packets, config::stream.pacing_max_bitrate_kbps, budget);
+        }
+
+        const size_t ratecontrol_packets_in_1ms = send_plan.packets_in_1ms;
+        const size_t send_batch_size = send_plan.batch_size;
 
         // Don't ignore the last ratecontrol group of the previous frame
         auto ratecontrol_frame_start = std::max(ratecontrol_next_frame_start, std::chrono::steady_clock::now());
@@ -1577,7 +1690,7 @@ namespace stream {
               // Do pacing within the frame.
               // Also trigger pacing before the first send_batch() of the frame
               // to account for the last send_batch() of the previous frame.
-              if (ratecontrol_group_packets_sent >= ratecontrol_packets_in_1ms ||
+              if (ratecontrol_group_packets_sent >= send_plan.group_size ||
                   ratecontrol_frame_packets_sent == 0) {
                 auto due = ratecontrol_frame_start +
                            std::chrono::duration_cast<std::chrono::nanoseconds>(1ms) *
@@ -1641,6 +1754,10 @@ namespace stream {
         });
 
         session->video.lowseq = lowseq;
+
+        if (pacing_configured) {
+          collect_send_stats(*session, paced, ratecontrol_frame_packets_sent, picked_up, captured, std::chrono::seconds {config::stream.pacing_compare_seconds > 0 ? config::stream.pacing_compare_seconds : 10});
+        }
       } catch (const std::exception &e) {
         BOOST_LOG(error) << "Broadcast video failed "sv << e.what();
         std::this_thread::sleep_for(100ms);

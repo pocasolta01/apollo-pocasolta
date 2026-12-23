@@ -536,6 +536,11 @@ namespace config {
 
     ENCRYPTION_MODE_NEVER,  // lan_encryption_mode
     ENCRYPTION_MODE_OPPORTUNISTIC,  // wan_encryption_mode
+
+    0,  // pacing_max_bitrate_kbps
+    2,  // pacing_max_delay_ms
+    0,  // pacing_compare_seconds
+    false,  // video_send_critical
   };
 
   nvhttp_t nvhttp {
@@ -1246,6 +1251,10 @@ namespace config {
 
     path_f(vars, "file_apps", stream.file_apps);
     int_between_f(vars, "fec_percentage", stream.fec_percentage, {1, 255});
+    int_between_f(vars, "pacing_max_bitrate_kbps", stream.pacing_max_bitrate_kbps, {0, 1000000});
+    int_between_f(vars, "pacing_max_delay_ms", stream.pacing_max_delay_ms, {1, 8});
+    int_between_f(vars, "pacing_compare_seconds", stream.pacing_compare_seconds, {0, 600});
+    bool_f(vars, "video_send_critical", stream.video_send_critical);
 
     map_int_int_f(vars, "keybindings"s, input.keybindings);
 

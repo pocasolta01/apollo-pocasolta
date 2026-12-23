@@ -1465,6 +1465,87 @@ editing the `conf` file in a text editor. Use the examples as reference.
     </tr>
 </table>
 
+### pacing_max_bitrate_kbps
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Send the packets of each video frame spread out under this rate instead of in one quick burst (pocasolta). It can help when a router or Wi-Fi access point with small buffers drops packets from bursts. The rate is raised for a frame that would otherwise take longer than pacing_max_delay_ms. 0 turns it off.
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            0
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Range</td>
+        <td colspan="2">0-1000000</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            pacing_max_bitrate_kbps = 150000
+            @endcode</td>
+    </tr>
+</table>
+
+### pacing_max_delay_ms
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            The most time pacing may spread one video frame over, in milliseconds; shared between the devices streaming at once and never more than half a frame.
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            2
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Range</td>
+        <td colspan="2">1-8</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            pacing_max_delay_ms = 2
+            @endcode</td>
+    </tr>
+</table>
+
+### video_send_critical
+
+<table>
+    <tr>
+        <td>Description</td>
+        <td colspan="2">
+            Run the video sending thread at the highest normal priority (pocasolta).
+        </td>
+    </tr>
+    <tr>
+        <td>Default</td>
+        <td colspan="2">@code{}
+            disabled
+            @endcode</td>
+    </tr>
+    <tr>
+        <td>Range</td>
+        <td colspan="2">enabled/disabled</td>
+    </tr>
+    <tr>
+        <td>Example</td>
+        <td colspan="2">@code{}
+            video_send_critical = enabled
+            @endcode</td>
+    </tr>
+</table>
+
 ## Network
 
 ### upnp

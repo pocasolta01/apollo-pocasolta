@@ -69,6 +69,12 @@ namespace logging {
   void setup_libdisplaydevice_logging(int min_log_level);
 
   /**
+   * @brief pocasolta: while true on this thread, libdisplaydevice's "no path source data" error is logged as debug.
+   * Set only by the loop that waits for a display to come back, which says so itself.
+   */
+  inline thread_local bool expect_no_displays = false;
+
+  /**
    * @brief Flush the log.
    * @examples
    * log_flush();

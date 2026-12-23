@@ -247,6 +247,11 @@ namespace logging {
           BOOST_LOG(warning) << message;
           break;
         case display_device::Logger::LogLevel::error:
+          // pocasolta: Windows still has no display, as the revert loop has already said (see display_device.cpp)
+          if (expect_no_displays && message.starts_with("Failed to collect path source data or none was available")) {
+            BOOST_LOG(debug) << message;
+            break;
+          }
           BOOST_LOG(error) << message;
           break;
         case display_device::Logger::LogLevel::fatal:

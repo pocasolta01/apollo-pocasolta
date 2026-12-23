@@ -179,6 +179,12 @@ namespace config {
     // Video encryption settings for LAN and WAN streams
     int lan_encryption_mode;
     int wan_encryption_mode;
+
+    // pocasolta: steadier sending (see send_pacer.h)
+    int pacing_max_bitrate_kbps;  // Ceiling for sending one frame's packets; 0 = off (as upstream)
+    int pacing_max_delay_ms;  // The ceiling never makes a frame take longer than this
+    int pacing_compare_seconds;  // Testing only: switch pacing on and off every N seconds and log both; 0 = off
+    bool video_send_critical;  // Run the video sending thread at the highest normal priority
   };
 
   struct nvhttp_t {

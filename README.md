@@ -23,17 +23,14 @@ Epsilon's releases) · [Install](#install) · [Español](#español) · [Credits]
   (its resolution and frame rate) to the right of the first, instead of a scaled copy of the first screen. All screens
   form one Windows desktop: drag a window from the phone's screen to the tablet's. Each device keeps the same monitor
   identity, so Windows remembers its scale. Turn it off with `extend_displays = disabled`.
+- **Steadier sending, off by default** (idea from [Vibepollo](https://github.com/Nonary/Vibepollo)). Apollo sends each video
+  frame as one very fast burst, which a slow connection can drop. `pacing_max_bitrate_kbps = 150000` in `sunshine.conf`
+  spreads it out. In our tests it cut lost video parts by about two thirds behind a slow link with a small buffer; on a
+  good home network it only added about 2 ms a frame. So try it only if your connection loses frames.
+- **One slow client no longer holds up the others:** closing a secure connection happens in the background.
 - **Newer base:** Apollo `master` of May 2026 (0.4.8 plus later fixes), built with current MSYS2 (OpenSSL 4).
 - **Same as Apollo otherwise:** virtual display, permissions, clipboard, server commands. Moonlight, Artemis and other
   clients work as before; they just don't use `/bitrate`.
-
-## Future plans
-
-Not built yet; tested on real devices before it ships.
-
-- **Steadier sending** (idea from [Vibepollo](https://github.com/Nonary/Vibepollo)): Apollo sends each video frame as
-  one very fast burst, which Wi-Fi and internet links can queue or drop. Pacing it under a ceiling, with a higher
-  priority for the video send thread, should cut occasional hiccups.
 
 ## Install
 
@@ -45,7 +42,7 @@ and the controller driver). Live bitrate needs an NVIDIA GPU.
    [Epsilon's releases](https://github.com/pocasolta01/epsilon/releases/latest).
 3. In PowerShell **as administrator** (first line: where you unzipped it):
    ```powershell
-   $new = "C:\Users\<you>\Downloads\apollo-pocasolta-4"
+   $new = "C:\Users\<you>\Downloads\apollo-pocasolta-5"
    Stop-Service ApolloService
    cd "C:\Program Files\Apollo"
    Rename-Item sunshine.exe sunshine.exe.orig
@@ -77,7 +74,7 @@ extendido.
 2. Descarga y descomprime `apollo-pocasolta-<build>-windows.zip` de las
    [versiones de Epsilon](https://github.com/pocasolta01/epsilon/releases/latest).
 3. En PowerShell **como administrador**, los mismos comandos de arriba, con
-   `$new = "C:\Users\<tu usuario>\Downloads\apollo-pocasolta-4"`. Los ajustes y dispositivos emparejados no se tocan.
+   `$new = "C:\Users\<tu usuario>\Downloads\apollo-pocasolta-5"`. Los ajustes y dispositivos emparejados no se tocan.
 4. Web de Apollo → Clients: da a cada dispositivo nuevo "Launch Apps" (y ratón / teclado si quieres).
 5. Si Windows pregunta, deja pasar Apollo por el cortafuegos en redes privadas.
 
@@ -91,6 +88,7 @@ servicio. **Actualizar:** las versiones nuevas van con las de Epsilon; repite lo
 | The program itself | Naming, notices, build fixes for OpenSSL 4 | [Apollo](https://github.com/ClassicOldSong/Apollo) by ClassicOldSong ([GPL-3.0](https://github.com/ClassicOldSong/Apollo/blob/master/LICENSE)), a fork of [Sunshine](https://github.com/LizardByte/Sunshine) by LizardByte ([GPL-3.0](https://github.com/LizardByte/Sunshine/blob/master/LICENSE)) |
 | Live bitrate `/bitrate` | Hand port onto Apollo; no forced key frame on a change, raises limited to one per 2 s, the same value again does nothing | Ported from [Vibepollo](https://github.com/Nonary/Vibepollo)'s runtime bitrate endpoint (Nonary's Apollo fork; endpoint by AsafMah, [PR #273](https://github.com/Nonary/Vibepollo/pull/273); [GPL-3.0](https://github.com/Nonary/Vibepollo/blob/master/LICENSE)) |
 | Several devices, one extended desktop | Design and code: a virtual display per joining device, extended topology, one capture per screen, clean removal, fix for a crash when a second device joins | Idea of one virtual display per client from Vibepollo's "Remote Monitor" (rebuilt, not ported); Apollo's virtual display code (ClassicOldSong); [libdisplaydevice](https://github.com/LizardByte/libdisplaydevice) (LizardByte, [AGPL-3.0](https://github.com/LizardByte/libdisplaydevice/blob/master/LICENSE)) |
+| Steadier sending | Written for Apollo, shared between the devices streaming, with a delay limit per frame | Idea from [Vibepollo](https://github.com/Nonary/Vibepollo) (Nonary, commits 90b02a16 and 48ad70f6; [GPL-3.0](https://github.com/Nonary/Vibepollo/blob/master/LICENSE)) |
 | Virtual displays | | [SudoVDA](https://github.com/SudoMaker/SudoVDA) by SudoMaker (MIT / CC0), installed by the official Apollo |
 | Testing | All tests below | |
 
@@ -102,7 +100,7 @@ real devices by pocasolta.
 
 ## Tested on
 
-Tests by pocasolta, December 2026, builds 2 and 3, with [Epsilon](https://github.com/pocasolta01/epsilon) as the client.
+Tests by pocasolta, December 2026, builds 2 to 5, with [Epsilon](https://github.com/pocasolta01/epsilon) as the client.
 
 **Equipment**
 
@@ -136,8 +134,6 @@ Android emulator), AMD or Intel encoders, HDR on the extra screens.
 - Extended desktop: input (mouse, keyboard, touch) and audio are shared by all devices, as in Apollo. A new screen always
   goes to the right. If the first device leaves, its screen stays (unseen) until the app ends. No HDR on extra screens.
   Up to 10 virtual displays (SudoVDA's limit).
-- While idle, the log shows "Failed to collect path source data or none was available!" every 5 s (from the newer
-  libdisplaydevice). Harmless.
 
 ## Licence
 

@@ -82,14 +82,17 @@ namespace nvhttp {
   class SunshineHTTPS: public SimpleWeb::HTTPS {
   public:
     SunshineHTTPS(boost::asio::io_context &io_context, boost::asio::ssl::context &ctx):
-        SimpleWeb::HTTPS(io_context, ctx) {
+        SimpleWeb::HTTPS(io_context, ctx),
+        io_context(io_context) {
     }
 
-    virtual ~SunshineHTTPS() {
-      // Gracefully shutdown the TLS connection
-      SimpleWeb::error_code ec;
-      shutdown(ec);
-    }
+    /**
+     * @brief Gracefully shut down the TLS connection, without waiting for the client on this thread.
+     */
+    virtual ~SunshineHTTPS();
+
+  private:
+    boost::asio::io_context &io_context;
   };
 
   enum class PAIR_PHASE {

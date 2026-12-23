@@ -17,6 +17,7 @@
 #include <string>
 
 // lib includes
+#include <boost/algorithm/string/predicate.hpp>
 #include <boost/asio/ssl/context.hpp>
 #include <boost/asio/ssl/context_base.hpp>
 #include <boost/property_tree/json_parser.hpp>
@@ -68,6 +69,47 @@ namespace nvhttp {
   static std::string otp_passphrase;
   static std::string otp_device_name;
   static std::chrono::time_point<std::chrono::steady_clock> otp_creation_time;
+
+  /**
+   * pocasolta: the shutdown sends our close_notify and then waits for the client's. Done synchronously here, a client that
+   * never answers (its link dropped, or it keeps the socket open) held up the only HTTPS thread, and with it every other
+   * HTTPS request. So the stream moves out of the dying connection and finishes in the background, for 2 s at most.
+   */
+  SunshineHTTPS::~SunshineHTTPS() {
+    if (!lowest_layer().is_open() || io_context.stopped()) {
+      return;  // Never accepted, or the server is stopping: the socket just closes
+    }
+
+    struct closing_t {
+      closing_t(SimpleWeb::HTTPS &&other, boost::asio::io_context &io_context):
+          stream(std::move(other)),
+          deadline(io_context) {
+      }
+
+      SimpleWeb::HTTPS stream;
+      boost::asio::steady_timer deadline;
+    };
+
+    try {
+      auto closing = std::make_shared<closing_t>(std::move(static_cast<SimpleWeb::HTTPS &>(*this)), io_context);
+
+      // The last owner of a connection can be another thread (pairing), so start both operations on the server's own
+      boost::asio::post(io_context, [closing]() {
+        closing->deadline.expires_after(2s);
+        closing->deadline.async_wait([closing](const SimpleWeb::error_code &ec) {
+          if (!ec) {
+            SimpleWeb::error_code ignored;
+            closing->stream.lowest_layer().close(ignored);
+          }
+        });
+        closing->stream.async_shutdown([closing](const SimpleWeb::error_code &) {
+          closing->deadline.cancel();
+        });
+      });
+    } catch (const std::exception &e) {
+      BOOST_LOG(warning) << "Couldn't close an HTTPS connection gracefully: "sv << e.what();
+    }
+  }
 
   class SunshineHTTPSServer: public SimpleWeb::ServerBase<SunshineHTTPS> {
   public:
@@ -1538,16 +1580,25 @@ namespace nvhttp {
    * caller's running stream without restarting it (NVENC only). Clamped to max_bitrate (when set), 500..500000 kbps.
    * Lowering is always taken at once; raising waits 2 s after the last change (answers 429), so a client's
    * adaptive loop can't make the encoder hunt. Answers root.bitrate = the bitrate taken, or 0 with a status code.
+   *
+   * A client that sends "Connection: keep-alive" can use one connection for many requests; without that header it is
+   * closed after the answer, as before. An idle connection is still closed after 5 s: a request without a bitrate
+   * (answered 400, changes nothing) keeps it open.
    */
   void setBitrate(resp_https_t response, req_https_t request) {
     print_req<SunshineHTTPS>(request);
+
+    bool keep_alive = false;
+    for (auto [it, end] = request->header.equal_range("Connection"); it != end; ++it) {
+      keep_alive = keep_alive || boost::algorithm::iequals(it->second, "keep-alive");
+    }
 
     pt::ptree tree;
     auto g = util::fail_guard([&]() {
       std::ostringstream data;
       pt::write_xml(data, tree);
       response->write(data.str());
-      response->close_connection_after_response = true;
+      response->close_connection_after_response = !keep_alive;
     });
     auto fail = [&](int code, const char *message) {
       tree.put("root.bitrate", 0);

@@ -657,14 +657,20 @@ namespace display_device {
         scheduler_option.m_execution = SchedulerOptions::Execution::ScheduledOnly;
       }
 
-      DD_DATA.sm_instance->schedule([try_once = (option == revert_option_e::try_once), tried_out_devices = std::set<std::string> {}](auto &settings_iface, auto &stop_token) mutable {
+      DD_DATA.sm_instance->schedule([try_once = (option == revert_option_e::try_once), tried_out_devices = std::set<std::string> {}, waiting_for_display = false](auto &settings_iface, auto &stop_token) mutable {
         if (try_once) {
           std::ignore = settings_iface.revertSettings();
           stop_token.requestStop();
           return;
         }
 
-        auto available_devices {[&settings_iface]() {
+        auto available_devices {[&settings_iface, waiting_for_display]() {
+          // pocasolta: the first look logs any error as usual. Once we know Windows has no display at all (monitor off or
+          // unplugged, virtual display gone), the same answer every 5 s is expected, not an error.
+          logging::expect_no_displays = waiting_for_display;
+          auto restore_logging = util::fail_guard([]() {
+            logging::expect_no_displays = false;
+          });
           const auto devices {settings_iface.enumAvailableDevices()};
           std::set<std::string> parsed_devices;
 
@@ -679,6 +685,15 @@ namespace display_device {
 
           return parsed_devices;
         }()};
+        if (available_devices.empty() != waiting_for_display) {
+          waiting_for_display = available_devices.empty();
+          if (waiting_for_display) {
+            BOOST_LOG(info) << "Windows reports no display: waiting for one to restore the display settings (checked every "sv
+                            << std::chrono::duration_cast<std::chrono::seconds>(DEFAULT_RETRY_INTERVAL).count() << " s, not logged again)"sv;
+          } else {
+            BOOST_LOG(info) << "Windows reports a display again: restoring the display settings"sv;
+          }
+        }
         if (available_devices == tried_out_devices) {
           BOOST_LOG(debug) << "Skipping reverting configuration, because no newly added/removed devices were detected since last check. Currently available devices:\n"
                            << toJson(available_devices);
